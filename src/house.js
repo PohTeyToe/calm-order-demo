@@ -215,7 +215,7 @@ export function createHouse(canvas, { still = false } = {}) {
     put(baseGroup, new THREE.IcosahedronGeometry(0.45, 2), mat('#63cc95'), -edge - 0.4, top + 1.15, -2.3);
 
     scene.add(group);
-    const roofTop = spec.floors[0].attic ? mainAt * LEVEL + 2.5 : (mainAt + 1) * LEVEL + 1.9;
+    const roofTop = spec.floors[0].attic ? mainAt * LEVEL + 2.75 : (mainAt + 1) * LEVEL + 2.35; // the chimney counts too
     model = {
       home, group, rooms, floors, W, edge, top, mainAt,
       pile: { x: edge + 1.1, y: top, z: -1.2 },
@@ -390,9 +390,8 @@ export function createHouse(canvas, { still = false } = {}) {
       hair.rotation.x = -0.35;
       a.castShadow = h.castShadow = true;
       mesh.add(a, h, apron, hair);
-      mesh.position.set(-model.edge - 0.5, 9, 0.3);
       model.group.add(mesh);
-      model.people.push({ mesh, from: mesh.position.clone(), to: null, k: 1, room: null, spot: '' });
+      model.people.push({ mesh, to: null, room: null, size: 0 });
     }
     while (model.people.length > n) model.group.remove(model.people.pop().mesh);
   }
@@ -411,20 +410,17 @@ export function createHouse(canvas, { still = false } = {}) {
         const r = model.rooms[id];
         const k = (seen[id] = (seen[id] ?? 0) + 1);
         const n = span.people[id];
-        return go(p, new THREE.Vector3(r.x + (r.w * k) / (n + 1), r.y, -0.3), `${id}${k}/${n}`);
+        return go(p, new THREE.Vector3(r.x + (r.w * k) / (n + 1), r.y, -0.3), id);
       }
       const o = p.gone ? i : outside++;
       const right = o % 2;
       const k = Math.floor(o / 2);
-      go(p, new THREE.Vector3(right ? model.edge + 0.45 + k * 0.4 : -model.edge - 0.35 - k * 0.28, model.top, right ? 0.35 : 0.1 - (k % 2) * 0.6), `out${o}`);
+      go(p, new THREE.Vector3(right ? model.edge + 0.45 + k * 0.4 : -model.edge - 0.35 - k * 0.28, model.top, right ? 0.35 : 0.1 - (k % 2) * 0.6), right ? 'right' : 'left');
     });
   }
-  function go(p, to, spot) {
-    if (p.spot === spot && p.to?.equals(to)) return;
-    p.from = p.mesh.position.clone();
+  function go(p, to, place) {
     p.to = to;
-    p.spot = spot;
-    p.k = still ? 1 : 0;
+    p.place = place;
   }
 
   function aim() {
@@ -574,19 +570,20 @@ export function createHouse(canvas, { still = false } = {}) {
 
     model.people.forEach((p, i) => {
       if (!p.to) return;
-      p.size = walk(p.size ?? 1, p.gone ? 0 : 1, 3);
-      p.mesh.visible = p.size > 0;
-      p.mesh.scale.setScalar(Math.max(0.001, p.size));
-      p.k = walk(p.k, 1, 1.7);
-      const e = smooth(p.k);
-      const far = p.from.distanceTo(p.to) > 0.9;
-      p.mesh.position.lerpVectors(p.from, p.to, e);
-      // Moved like a piece on a board: lifted out in front, then set down.
-      if (far) {
-        p.mesh.position.z += Math.sin(e * Math.PI) * 2.4;
-        p.mesh.position.y += Math.sin(e * Math.PI) * 0.7;
+      // Feet stay on a floor: people slide within a room, and between rooms they
+      // step out where they were and in where they're going.
+      const moved = p.standing !== p.place;
+      p.size = walk(p.size, moved || p.gone ? 0 : 1, 6);
+      if (moved && p.size === 0) {
+        p.standing = p.place;
+        p.mesh.position.copy(p.to);
+        if (still) p.size = p.gone ? 0 : 1;
+        else busy = true;
       }
-      const at = p.room && p.k === 1 && !still && lively ? 1 : 0;
+      if (!moved) for (const axis of ['x', 'y', 'z']) p.mesh.position[axis] = axis === 'y' ? p.to.y : walk(p.mesh.position[axis], p.to[axis], 3);
+      p.mesh.visible = p.size > 0;
+      p.mesh.scale.setScalar(Math.max(0.001, land(p.size)));
+      const at = p.room && !moved && !still && lively ? 1 : 0;
       p.mesh.position.y += at * Math.abs(Math.sin(wall * 5 + i * 1.7)) * 0.07;
       p.mesh.rotation.z = at * Math.sin(wall * 5 + i * 1.7) * 0.06;
     });

@@ -128,8 +128,13 @@ function say(text) {
 }
 
 // What the day itself gained or lost. Both numbers are the ones on screen.
-function difference(before) {
+// Closing a room can end the day a little sooner, because the crew spreads out
+// better. True, but it reads backwards, so only notes that bring help or take work
+// away get to say "sooner". `gone` turns that around for a note that was removed.
+function difference(before, note, gone) {
   const [a, b] = [before.plan.finish, plan.finish];
+  const helps = !note || note.effects.some((e) => e.kind === 'skip' || (e.kind === 'crew' && e.change > 0));
+  if (a !== null && b !== null && a !== b && note && (b < a) !== (helps !== !!gone)) return '';
   if (a === b) return '';
   if (a === null) return 'Now it fits in one day.';
   if (b === null) return 'That’s more than one day for this crew.';
@@ -147,7 +152,14 @@ function sayNote(before, i) {
     if (was === now) text = `${the(by.room)} is ready at ${at(now)} anyway.${before.plan.finish === plan.finish ? ' Nothing moves.' : ''}`;
     else text = `${the(by.room)} ready at ${at(now)}${was ? `, it was ${at(was)}` : ''}.`;
   }
-  say(`${text} ${difference(before)}`.trim());
+  // For a closed door or a sleeper, say what it does to that room.
+  const wait = !by && note.effects.find((e) => e.kind === 'out' || e.kind === 'hush');
+  if (wait) {
+    const was = before.plan.rooms[wait.room].end;
+    const now = plan.rooms[wait.room].end;
+    text += now === null ? ` ${the(wait.room)} needs a second day.` : ` ${the(wait.room)} is ${was === now ? 'still ' : ''}ready at ${at(now)}${was && was !== now ? `, it was ${at(was)}` : ''}.`;
+  }
+  say(`${text} ${difference(before, note)}`.trim());
 }
 
 function sayChange(before, what) {
@@ -257,9 +269,10 @@ function roomFirst(id) {
 function removeNote(i) {
   const gone = state.notes[i];
   const held = $('#notes').contains(document.activeElement);
+  const meant = day.notes[i];
   const before = change({ notes: state.notes.filter((_, k) => k !== i) }, { quiet: true });
   if (held) ($('#notes button') ?? $('#twist-form button')).focus({ preventScroll: true });
-  say(day.problems.length ? '' : `Without “${gone.text}”. ${difference(before)}`);
+  say(day.problems.length ? '' : `Without “${gone.text}”. ${difference(before, meant, true)}`.trim());
 }
 
 /* ---------- drawing the panel ---------- */

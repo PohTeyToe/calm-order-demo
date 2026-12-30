@@ -110,7 +110,7 @@ form button:hover { background: #2f5bff; }
 .marks i { position: absolute; top: 0; bottom: 0; }
 .marks .lunch { background: rgb(255 255 255 / .5); }
 .marks .dinner { border-left: 2px dashed rgb(29 42 82 / .3); }
-.marks .now { left: var(--now) !important; border-left: 2px solid var(--ink); top: -26px; }
+.marks .now { left: var(--now) !important; border-left: 2px solid var(--ink); }
 .marks .done { border-left: 4px solid var(--ink); margin-left: -2px; transition: left .6s; border-radius: 2px; }
 .lane { position: absolute; left: 0; right: 0; top: 20px; height: var(--row); display: flex; transform: translateY(calc(var(--i) * var(--row))); transition: transform .55s cubic-bezier(.3, 1.3, .5, 1); }
 .lane button { width: var(--name); flex: none; text-align: left; padding: 0; font-size: 15px; font-weight: 600; line-height: var(--row); display: flex; align-items: center; gap: 7px; white-space: nowrap; }
@@ -197,7 +197,7 @@ td:last-child { padding-right: 0; overflow-wrap: normal; }
   .stage { height: 330px; min-height: 0; margin: 4px -16px 0; }
   #sun { width: 60px; height: 60px; margin: -30px; }
   #tag { font-size: 16px; }
-  #play { --name: 88px; --row: 26px; --when: 58px; }
+  #play { --name: 98px; --row: 26px; --when: 58px; }
   #play:has(.long) { --when: 100px; }
   .when em { display: none; }
   .when { font-size: 14px; padding-left: 12px; }
@@ -216,8 +216,7 @@ td:last-child { padding-right: 0; overflow-wrap: normal; }
   tbody th, td { padding: 7px 8px 7px 0; font-size: 16px; }
   .group { display: block; }
   tbody th { white-space: normal; width: 66px; }
-  #ideas { flex-wrap: nowrap; overflow-x: auto; margin-right: -16px; padding-right: 16px; scrollbar-width: none; }
-  #ideas button { flex: none; min-height: 40px; }
+  #ideas button { min-height: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; scroll-behavior: auto !important; } }
