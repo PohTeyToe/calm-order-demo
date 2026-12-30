@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Which box first?</title>
+    <meta name="description" content="Plan move-in day in a made-up home, then tell it what makes this client different." />
+    <meta name="theme-color" content="#cfeaff" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="play">
+      <div class="intro">
+        <h1>Which box first?</h1>
+        <p>Move-in day in a made-up home. Tell it the one thing only this client would mention.</p>
+      </div>
+
+      <section class="twist" aria-label="Tell it about this client">
+        <form id="twist-form" autocomplete="off">
+          <label class="sr" for="twist">What’s different about this client?</label>
+          <input id="twist" type="text" maxlength="140" placeholder="Baby naps at two" enterkeyhint="done" />
+          <button type="submit">Replan</button>
+        </form>
+        <div id="ask" role="group" aria-live="polite" hidden></div>
+        <ul id="notes" aria-label="What this day has to work around"></ul>
+        <div id="ideas">
+          <button type="button">Grandma arrives at four</button>
+          <button type="button">Dog hates strangers</button>
+          <button type="button">Truck is two hours late</button>
+        </div>
+      </section>
+
+      <section class="stage" aria-label="The house">
+        <div id="sun" aria-hidden="true"></div>
+        <canvas id="house" role="img" aria-label="A cutaway model house. Coloured boxes empty as each room is set up."></canvas>
+        <div id="tag" aria-hidden="true"></div>
+        <p id="nogl" hidden>This browser can’t draw the house. The plan below still works.</p>
+      </section>
+
+      <section class="day" aria-label="The day">
+        <div class="result">
+          <p id="finish"></p>
+          <p id="say" role="status"></p>
+        </div>
+        <div class="scrub">
+          <button id="go" type="button" aria-label="Pause"></button>
+          <div class="track"><input id="time" type="range" step="5" aria-label="Time of day" /></div>
+        </div>
+      </section>
+
+      <section class="dials" aria-label="The home and the crew">
+        <div class="dial crew">
+          <span id="crew-l">Organizers</span>
+          <div class="step" role="group" aria-labelledby="crew-l">
+            <button type="button" data-crew="-1" aria-label="One fewer organizer">−</button>
+            <output id="crew"></output>
+            <button type="button" data-crew="1" aria-label="One more organizer">+</button>
+          </div>
+        </div>
+        <fieldset class="dial" id="home"><legend>Home</legend></fieldset>
+        <fieldset class="dial" id="stuff"><legend>How much stuff</legend></fieldset>
+        <div class="dial pace">
+          <span id="pace-l">Minutes a box <small>only a guess, set your own</small></span>
+          <div class="step" role="group" aria-labelledby="pace-l">
+            <button type="button" data-pace="-1" aria-label="Fewer minutes a box">−</button>
+            <output id="pace"></output>
+            <button type="button" data-pace="1" aria-label="More minutes a box">+</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="lanes" aria-label="When each room is ready. Pick a room to do it first."></section>
+
+      <p class="who">Independent sample by Abdallah Safi, not made by Calm Order. The homes are made up.</p>
+    </main>
+
+    <section id="sheet" aria-labelledby="sheet-h">
+      <div class="paper">
+        <header>
+          <h2 id="sheet-h">The same day, for the clipboard</h2>
+          <button id="print" type="button">Print it</button>
+        </header>
+        <p id="sheet-sum"></p>
+        <ul id="sheet-notes"></ul>
+        <table>
+          <thead><tr><th>Room</th><th>Boxes</th><th>Start</th><th>Ready</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="rules">
+          Rooms with a promised time go first. A second person in a room helps almost as much as the first, a fourth much less.
+          Lunch is half an hour and the walk-through at the end is 15 minutes. All of these are guesses, not Calm Order’s numbers.
+          Ordinary code reads what you type, not AI, and it stays in this browser.
+        </p>
+      </div>
+    </section>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
