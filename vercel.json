@@ -1,0 +1,4 @@
+{
+  "buildCommand": "SITE_URL=https://calm-order-demo.vercel.app npm run build",
+  "outputDirectory": "dist"
+}
