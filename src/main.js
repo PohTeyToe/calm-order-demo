@@ -1,7 +1,8 @@
 import '@fontsource-variable/gabarito';
 import './style.css';
-import { ROOMS, HOMES, STUFF, GUESSES, makePlan, crewFor, clock, boxesIn } from './plan.js';
-import { readTwist, twists } from './twist.js';
+import { ROOMS, HOMES, STUFF, GUESSES, clock, boxesIn, roomsIn } from './plan.js';
+import { readNote, the as inWords, at } from './twist.js';
+import { think, findFix, crewBeforeDinner, readyWords, runSheet, sentence } from './day.js';
 import { COLORS } from './furniture.js';
 import { createHouse, between } from './house.js';
 
@@ -16,18 +17,26 @@ const FROM = 480;
 const TO = 1260;
 const PACE_LIMITS = [5, 60];
 const CREW_LIMITS = [1, 10];
+const FIRST = 'Baby naps at two'; // the sentence the page types itself
 const DAY_SECONDS = 15; // how long a whole day takes to play
 
-const state = { home: 'medium', stuff: 'some', crew: 4, pace: GUESSES.minutesPerBox, boxes: {}, twists: [] };
+const MOST_NOTES = 12;
+
+// Letters only a link could smuggle in: control codes and ones that flip text around.
+const clean = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').trim().replace(/\s+/g, ' ').slice(0, 140);
+
+// All that is kept: settings, sentences and answers. The rest comes from think().
+const state = { home: 'medium', stuff: 'some', crew: 4, pace: GUESSES.minutesPerBox, boxes: {}, notes: [] };
+let draft = null; // a sentence that still has a question open
 const opened = restore();
 
-let plan = makePlan({ ...state });
+let day = think(state);
+let plan = day.plan;
 let time = FROM; // where the day is
 let shown = FROM; // where the picture is, on its way to `time`
 let playing = false;
 let atEnd = false;
 let idle = 0;
-let was = null; // the finish before the last change
 let film = 0;
 let pointed = null; // the room under the mouse
 
@@ -105,75 +114,68 @@ function paintSky(t) {
 
 const the = (id) => ROOMS[id].name;
 const minutes = (m) => {
-  m = Math.round(m / 5) * 5;
-  if (m < 60) return `${m} minutes`;
   const h = Math.floor(m / 60);
   const rest = m % 60;
-  const hours = `${h === 1 ? 'an hour' : `${h} hours`}`;
-  return rest === 0 ? hours : rest === 30 ? (h === 1 ? 'an hour and a half' : `${h} and a half hours`) : `${h === 1 ? '1 hour' : `${h} hours`} ${rest} minutes`;
+  if (!h) return `${rest} minutes`;
+  return `${h === 1 ? '1 hour' : `${h} hours`}${rest ? ` ${rest} minutes` : ''}`;
 };
 
-function say(text, offer) {
+function say(text) {
   const p = $('#say');
   p.replaceChildren(text);
-  if (offer) p.append(' ', el('button', { type: 'button', textContent: offer.text, onclick: offer.go }));
+  const crew = crewBeforeDinner(day);
+  if (crew) p.append(' ', el('button', { type: 'button', textContent: `Before dinner with ${crew} organizers`, onclick: () => change({ crew }) }));
 }
 
-// One more useful step, only if there is one.
-function offerCrew(p) {
-  const good = (q) => !q.late.length && q.finish !== null && q.finish <= GUESSES.dinner;
-  if (good(p)) return null;
-  const crew = crewFor(state, good);
-  return crew && { text: `Before dinner with ${crew}`, go: () => change({ crew }) };
+// What the day itself gained or lost. Both numbers are the ones on screen.
+function difference(before) {
+  const [a, b] = [before.plan.finish, plan.finish];
+  if (a === b) return '';
+  if (a === null) return 'Now it fits in one day.';
+  if (b === null) return 'That’s more than one day for this crew.';
+  return `The day ends ${minutes(Math.abs(a - b))} ${b < a ? 'sooner' : 'later'}.`;
 }
 
-function sayTwist(before, twist) {
-  const missed = plan.late.find((id) => twist.effects.some((e) => e.kind === 'by' && e.room === id));
-  if (missed) {
-    const r = plan.rooms[missed];
-    const crew = crewFor(state, (q) => !q.late.includes(missed));
-    const lands = r.end === null ? `${the(missed)} won’t fit into this day` : `${the(missed)} is ready at ${clock(r.end)}, not by ${clock(r.by)}`;
-    say(`${lands}.${crew ? '' : ' More people won’t fit in there.'}`, crew && { text: `In time with ${crew}`, go: () => change({ crew }) });
-    return;
-  }
-  const by = twist.effects.find((e) => e.kind === 'by');
+function sayNote(before, i) {
+  const note = day.notes[i];
+  if (day.problems.length) return say('');
+  const by = note.effects.find((e) => e.kind === 'by');
+  let text = `${note.say}.`;
   if (by) {
-    const old = before.rooms[by.room]?.end;
+    const was = before.plan.rooms[by.room].end;
     const now = plan.rooms[by.room].end;
-    const sooner = old && old - now >= 10 ? ` That was ${clock(old)}.` : '';
-    say(`${ROOMS[by.room].ready} by ${clock(now)}.${sooner}`, offerCrew(plan));
-    return;
+    if (was === now) text = `${the(by.room)} is ready at ${at(now)} anyway.${before.plan.finish === plan.finish ? ' Nothing moves.' : ''}`;
+    else text = `${the(by.room)} ready at ${at(now)}${was ? `, it was ${at(was)}` : ''}.`;
   }
-  say(`${twist.say}.`, offerCrew(plan));
+  say(`${text} ${difference(before)}`.trim());
 }
 
 function sayChange(before, what) {
-  const offer = offerCrew(plan);
-  if (what.crew !== undefined && before.finish && plan.finish) {
-    const gain = before.finish - plan.finish;
-    const many = state.crew - before.state.crew;
-    const who = many === 1 ? 'One more organizer' : many > 1 ? `${many} more organizers` : `${-many === 1 ? 'One' : -many} fewer`;
-    if (many > 0 && gain < 15) return say(`${who} only saves ${minutes(Math.max(5, gain))}. The rooms are full.`);
-    const dinner = before.finish > GUESSES.dinner && plan.finish <= GUESSES.dinner;
-    if (many > 0) return say(`${who}, ${minutes(gain)} sooner.${dinner ? ' Dinner’s at home.' : ''}`);
-    return say(`${who}, ${minutes(-gain)} later.`, offer);
+  if (day.problems.length) return say('');
+  const kept = before.problems.length ? 'Every promise is kept. ' : '';
+  if (what.crew !== undefined && !kept) {
+    const more = state.crew - before.state.crew;
+    const who = more === 1 ? 'One more organizer' : more > 1 ? `${more} more organizers` : more === -1 ? 'One organizer fewer' : `${-more} organizers fewer`;
+    const [a, b] = [before.plan.finish, plan.finish];
+    if (a === b) return say(a === null ? `${who}, still more than one day.` : `${who}, and the day ends at the same time.`);
+    if (a === null || b === null) return say(`${who}. ${difference(before)}`);
+    return say(`${who}, ${minutes(Math.abs(a - b))} ${b < a ? 'sooner' : 'later'}.${a > GUESSES.dinner && b <= GUESSES.dinner ? ' Dinner’s at home.' : ''}`);
   }
-  if (!plan.finish) return say('More than a day’s worth for this crew.', offerCrew(plan));
-  if (what.home || what.stuff || what.boxes) return say(`${plan.totalBoxes} boxes to open.`, offer);
-  if (what.pace) return say(`At ${state.pace} minutes a box.`, offer);
-  say('', offer);
+  if (what.home || what.stuff || what.boxes) return say(`${kept}${plan.totalBoxes} boxes to open.`);
+  say(`${kept}${difference(before)}`);
 }
 
 /* ---------- changing the day ---------- */
 
-function change(what, { twist, rewind = false, quiet = false } = {}) {
-  const before = plan;
+function change(what, { note, rewind = false, quiet = false } = {}) {
+  const before = day;
   Object.assign(state, what);
-  plan = makePlan({ ...state });
-  was = before.finish !== plan.finish ? before.finish : was;
+  day = think({ ...state });
+  day.fix = findFix(day);
+  plan = day.plan;
   if (atEnd) time = endOf(plan);
   time = Math.min(time, endOf(plan));
-  if (!quiet) twist ? sayTwist(before, twist) : sayChange(before, what);
+  if (!quiet) note === undefined ? sayChange(before, what) : sayNote(before, note);
   if (rewind && !still) {
     time = FROM;
     atEnd = false;
@@ -184,63 +186,80 @@ function change(what, { twist, rewind = false, quiet = false } = {}) {
   render();
   save();
   wake();
+  return before;
 }
 let hold = 0; // a breath before the day runs, so the new order can be seen
 
-function addTwist(text, result) {
+function submit(text) {
+  text = clean(text);
+  if (!text) return;
+  draft = { text, answers: {} };
+  settle();
+}
+// Either the sentence is clear and goes into the day, or its next question is shown.
+function settle() {
   const answered = $('#ask').contains(document.activeElement);
-  const twist = { text, effects: result.effects, say: result.say };
-  state.twists = [...state.twists.filter((t) => t.text.toLowerCase() !== text.toLowerCase()), twist];
-  closeAsk();
+  if (readNote(draft, state.home).question) {
+    playing = false;
+    renderAsk(true);
+    renderPlay();
+    return;
+  }
+  const note = draft;
+  draft = null;
+  const same = (n) => n.text.toLowerCase() === note.text.toLowerCase();
+  if (!state.notes.some(same) && state.notes.length >= MOST_NOTES) return void (render(), say(`${MOST_NOTES} notes are the most this sample takes. Remove one first.`));
+  const notes = [...state.notes.filter((n) => !same(n)), note];
   $('#twist').value = '';
-  $('#twist').placeholder = 'Anything else?';
-  change({}, { twist, rewind: true });
-  if (answered) $('#notes li:last-child button').focus({ preventScroll: true });
+  change({ notes }, { note: notes.length - 1, rewind: true });
+  if (answered) $('#notes li:last-child button')?.focus({ preventScroll: true });
 }
 
-function submitTwist(text) {
-  text = text.trim().replace(/\s+/g, ' ');
-  if (!text) return;
-  consider(text, readTwist(text, state.home));
-}
-function consider(text, result) {
-  if (!result.ask) return addTwist(text, result);
-  playing = false;
+// The question on screen: the new sentence's, or one an older note has for this home.
+function renderAsk(focus) {
   const box = $('#ask');
-  box.hidden = false;
-  $('#ideas').hidden = true;
+  const older = draft ? -1 : day.notes.findIndex((n) => n.question);
+  const note = draft ?? state.notes[older];
+  const q = note && readNote(note, state.home);
+  box.hidden = !q?.question;
+  $('#ideas').hidden = !box.hidden || state.notes.length > 1;
+  if (box.hidden) return box.replaceChildren();
+  const answer = (id) => {
+    note.answers = { ...note.answers, [q.key]: id };
+    if (draft) return settle();
+    change({ notes: [...state.notes] }, readNote(note, state.home).question ? { quiet: true } : { note: older, rewind: true });
+    if (!$('#ask').hidden) $('#ask button').focus({ preventScroll: true });
+  };
   box.replaceChildren(
-    el('p', { textContent: result.question }),
-    ...result.choices.map((c) => {
-      const b = el('button', { type: 'button', textContent: c.label, onclick: () => consider(text, result.answer(c.id)) });
+    el('p', {}, ...(draft ? [] : [el('span', { textContent: `“${note.text}”` })]), q.question),
+    ...q.choices.map((c) => {
+      const b = el('button', { type: 'button', textContent: c.label, onclick: () => answer(c.id) });
       if (COLORS[c.id]) b.style.setProperty('--c', COLORS[c.id]), b.classList.add('room');
       return b;
     }),
-    el('button', { type: 'button', className: 'plain', textContent: 'Never mind', onclick: () => { closeAsk(); $('#twist').focus(); } }),
+    el('button', { type: 'button', className: 'plain', textContent: draft ? 'Never mind' : 'Remove this note', onclick: () => {
+      if (draft) { draft = null; renderAsk(); $('#twist').focus(); } else removeNote(older);
+    } }),
   );
-  box.querySelector('button').focus({ preventScroll: true });
-  box.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
-  renderPlay();
-}
-function closeAsk() {
-  $('#ask').hidden = true;
-  $('#ask').replaceChildren();
+  if (focus) {
+    box.querySelector('button').focus({ preventScroll: true });
+    box.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+  }
 }
 
 function roomFirst(id) {
   endFilm();
   const text = `${the(id)} first`;
-  const on = state.twists.some((t) => t.text === text);
-  if (on) return removeTwist(state.twists.findIndex((t) => t.text === text));
-  addTwist(text, twists.first([id]));
+  const on = state.notes.findIndex((n) => n.text === text);
+  if (on >= 0) return removeNote(on);
+  submit(text);
 }
-function removeTwist(i) {
-  const gone = state.twists[i];
-  state.twists = state.twists.filter((_, k) => k !== i);
+function removeNote(i) {
+  const gone = state.notes[i];
   const held = $('#notes').contains(document.activeElement);
-  change({}, { quiet: true });
+  const before = change({ notes: state.notes.filter((_, k) => k !== i) }, { quiet: true });
   if (held) ($('#notes button') ?? $('#twist-form button')).focus({ preventScroll: true });
-  say(`Without “${gone.text}”.`, offerCrew(plan));
+  say(day.problems.length ? '' : `Without “${gone.text}”. ${difference(before)}`);
 }
 
 /* ---------- drawing the panel ---------- */
@@ -248,8 +267,8 @@ function removeTwist(i) {
 const pct = (t) => ((t - FROM) / (TO - FROM)) * 100;
 
 function render() {
-  const f = $('#finish');
-  f.replaceChildren(plan.finish ? 'Settled by ' : 'Needs a ', el('b', { textContent: plan.finish ? clock(plan.finish) : 'second day' }));
+  $('#finish').replaceChildren(plan.finish ? 'Settled by ' : 'Needs a ', el('b', { textContent: plan.finish ? clock(plan.finish) : 'second day' }));
+  renderWarning();
   $('#crew').textContent = state.crew;
   $('#pace').textContent = state.pace;
   document.querySelector('[data-crew="-1"]').disabled = state.crew <= CREW_LIMITS[0];
@@ -257,26 +276,47 @@ function render() {
   document.querySelector('[data-pace="-1"]').disabled = state.pace <= PACE_LIMITS[0];
   document.querySelector('[data-pace="1"]').disabled = state.pace >= PACE_LIMITS[1];
   for (const k of ['home', 'stuff']) for (const i of document.querySelectorAll(`#${k} input`)) i.checked = i.value === state[k];
-  $('#ideas').hidden = !$('#ask').hidden;
-  for (const b of $('#ideas').children) b.hidden = state.twists.some((t) => t.text === b.textContent);
+  if (draft && !readNote(draft, state.home).question) return settle();
+  renderAsk();
+  for (const b of $('#ideas').children) b.hidden = state.notes.some((n) => n.text === b.textContent);
+  $('#twist').placeholder = state.notes.length ? 'Anything else?' : FIRST;
   $('#notes').replaceChildren(
-    ...state.twists.map((t, i) =>
-      el('li', {}, el('span', {}, el('b', { textContent: t.text }), t.say.replace(/ first$/, '') === t.text.replace(/ first$/, '') ? '' : el('span', { textContent: t.say })),
-        el('button', { type: 'button', textContent: '×', ariaLabel: `Remove “${t.text}”`, onclick: () => { endFilm(); removeTwist(i); } }))),
+    ...day.notes.map((n, i) =>
+      el('li', {}, el('span', {}, el('b', { textContent: n.text }), n.question ? el('span', { textContent: 'Needs an answer for this home' }) : n.say === n.text ? '' : el('span', { textContent: n.say })),
+        el('button', { type: 'button', textContent: '×', ariaLabel: `Remove “${n.text}”`, onclick: () => { endFilm(); removeNote(i); } }))),
   );
   renderLanes();
   renderSheet();
   renderPlay();
 }
 
+// A promise the plan can't keep, and what would keep it, before anything else.
+function renderWarning() {
+  const box = $('#warn');
+  const { problems } = day;
+  box.hidden = !problems.length;
+  if (!problems.length) return box.replaceChildren();
+  const { fix } = day;
+  const it = problems.length === 1 ? 'Keep it' : problems.length === 2 ? 'Keep both' : 'Keep them all';
+  const how = fix && [fix.crew && `${fix.crew} organizers`, fix.lunch && `lunch at ${at(fix.lunch)}`].filter(Boolean).join(', ');
+  box.replaceChildren(el('div', {},
+    ...problems.slice(0, 3).map((p) => el('p', { textContent: p.text })),
+    problems.length > 3 ? el('p', { textContent: `And ${problems.length - 3} more, all on the clipboard below.` }) : '',
+    fix ? '' : el('p', { className: 'stuck', textContent: 'No bigger crew or other lunch time I tried fixes this. Something has to give: a later time, or one note less.' })),
+    fix
+      ? el('button', { type: 'button', textContent: `${it}: ${how}`, onclick: () => { endFilm(); change({ crew: fix.state.crew, notes: fix.state.notes }); } })
+      : '',
+  );
+}
+
 function renderLanes() {
   const box = $('#lanes');
   if (!box.firstChild) {
     box.append(el('div', { className: 'axis' }, ...[[480, '8'], [600, '10'], [720, 'noon'], [840, '2'], [960, '4'], [1080, 'dinner'], [1200, '8']].map(([t, text]) => {
-      const s = el('span', { textContent: text });
+      const s = el('span', { textContent: text, className: text === '10' || text === '4' ? 'extra' : '' });
       s.style.left = `${pct(t)}%`;
       return s;
-    })), el('div', { className: 'marks' }, el('i', { className: 'lunch' }), el('i', { className: 'dinner' }), el('i', { className: 'was' }, el('span')), el('i', { className: 'done' }), el('i', { className: 'now' })));
+    })), el('div', { className: 'marks' }, el('i', { className: 'lunch' }), el('i', { className: 'dinner' }), el('i', { className: 'done' }), el('i', { className: 'now' })));
   }
   box.style.setProperty('--n', plan.order.length);
   for (const [id, l] of lanes) if (!plan.rooms[id]) (l.root.remove(), lanes.delete(id));
@@ -289,15 +329,16 @@ function renderLanes() {
       name.onpointerleave = name.onblur = () => { house?.hover(null); wake(); };
       root.style.setProperty('--c', COLORS[id]);
       const bars = el('div', { className: 'bars' });
-      root.append(name, bars);
+      const when = el('span', { className: 'when' });
+      root.append(name, bars, when);
       root.style.setProperty('--i', i);
       box.append(root);
-      lanes.set(id, (l = { root, bars, name }));
+      lanes.set(id, (l = { root, bars, name, when }));
     }
     const r = plan.rooms[id];
     l.root.style.setProperty('--i', i);
     l.name.setAttribute('aria-label', `${the(id)}: ${r.skipped ? 'stays packed' : r.end === null ? 'not finished today' : `ready ${clock(r.end)}`}. Do it first`);
-    l.name.setAttribute('aria-pressed', state.twists.some((t) => t.text === `${the(id)} first`));
+    l.name.setAttribute('aria-pressed', state.notes.some((n) => n.text === `${the(id)} first`));
     // Join stints that touch and have the same number of people
     const runs = [];
     for (const s of r.stints) {
@@ -310,18 +351,14 @@ function renderLanes() {
       b.style.cssText = `left:${pct(s.from)}%;width:${pct(s.to) - pct(s.from)}%;--p:${s.people}`;
       return b;
     }));
-    const text = el('span', { className: 'when' });
-    if (r.skipped) text.textContent = 'Stays packed';
-    else if (r.end === null) text.textContent = 'Second day';
-    else text.append(el('em', { textContent: `${ROOMS[id].ready} ` }), clock(r.end, { bare: true }));
-    const start = runs[0]?.from ?? FROM;
-    const end = runs.at(-1)?.to ?? FROM;
-    const right = TO - end >= start - FROM || r.skipped;
-    const space = ((right ? TO - end : start - FROM) / (TO - FROM)) * l.bars.clientWidth;
-    if (space < 118) text.querySelector('em')?.remove();
-    text.style.cssText = right ? `left:${pct(end)}%` : `right:${100 - pct(start)}%`;
+    const missed = day.problems.find((p) => p.kind === 'by' && p.room === id);
+    if (r.skipped) l.when.textContent = 'Stays packed';
+    else if (r.end === null) l.when.textContent = 'Second day';
+    else if (missed) l.when.replaceChildren(clock(r.end, { bare: true }), el('em', { textContent: `, due ${at(missed.at)}` }));
+    else l.when.replaceChildren(el('em', { textContent: `${readyWords(day, id)} ` }), clock(r.end, { bare: true }));
+    l.when.classList.toggle('missed', !!missed);
+    l.when.classList.toggle('long', r.skipped || r.end === null);
     l.end = r.end;
-    l.bars.append(text);
   });
   // keep keyboard order the same as the order on screen
   const order = plan.order.map((id) => lanes.get(id).root);
@@ -339,35 +376,47 @@ function renderLanes() {
   box.querySelector('.lunch').style.width = `${pct(plan.lunch[1]) - pct(plan.lunch[0])}%`;
   set('.dinner', GUESSES.dinner);
   set('.done', endOf(plan), plan.finish !== null);
-  set('.was', was ?? FROM, was !== null && plan.finish !== null && Math.abs(was - plan.finish) >= 10);
-  box.querySelector('.was span').textContent = was ? `was ${clock(was, { bare: true })}` : '';
   const r = $('#time');
   r.min = FROM;
   r.max = TO;
 }
 
 function renderSheet() {
-  $('#sheet-sum').textContent = `${HOMES[state.home].name}, ${plan.totalBoxes} boxes, ${state.crew} ${state.crew === 1 ? 'organizer' : 'organizers'}, ${state.pace} minutes a box. ${plan.finish ? `Walk-through done by ${clock(plan.finish)}.` : 'Needs a second day.'}`;
-  $('#sheet-notes').replaceChildren(...state.twists.map((t) => el('li', { textContent: t.say === t.text ? t.text : `${t.text}: ${t.say[0].toLowerCase()}${t.say.slice(1)}` })));
-  const body = $('#rows');
+  const { fix } = day;
+  $('#sheet-sum').textContent = `${HOMES[state.home].name}, ${plan.totalBoxes} boxes, ${state.crew} ${state.crew === 1 ? 'organizer' : 'organizers'}, ${state.pace} minutes a box. ${plan.finish ? `Done by ${clock(plan.finish)}.` : 'Needs a second day.'}`;
+  $('#sheet-warn').hidden = !day.problems.length;
+  $('#sheet-warn').replaceChildren(el('b', { textContent: 'Not kept yet' }), ...day.problems.map((p) => el('p', { textContent: p.text })), el('p', { textContent: fix ? `Kept with ${[fix.crew && `${fix.crew} organizers`, fix.lunch && `lunch at ${at(fix.lunch)}`].filter(Boolean).join(' and ')}.` : 'No bigger crew or other lunch time tried here fixes it.' }));
+  $('#sheet-say').textContent = sentence(day, fix);
+  $('#sheet-notes').replaceChildren(...day.notes.map((n) => el('li', {}, el('b', { textContent: n.text }), n.question ? ' Not planned yet, it needs an answer.' : n.say === n.text ? '' : ` ${n.say}.`)));
+  $('#rows').replaceChildren(...runSheet(day).map((l) => {
+    const who = el('td', {});
+    if (l.lunch) who.append('Lunch');
+    if (l.walk) who.append('Walk-through with the client');
+    for (const r of l.rooms) {
+      const g = el('span', { className: 'group' }, the(r.id), ' ', el('b', { textContent: r.who.join(', ') }));
+      g.style.setProperty('--c', COLORS[r.id]);
+      who.append(g);
+    }
+    if (l.spare.length) who.append(el('span', { className: 'group spare' }, l.rooms.length ? 'Flattening boxes ' : 'Waiting ', el('b', { textContent: l.spare.join(', ') })));
+    if (l.quiet.length) who.append(el('span', { className: 'quiet', textContent: l.quiet.join('. ') }));
+    return el('tr', {}, el('th', { scope: 'row', textContent: `${clock(l.from, { bare: true })} to ${clock(l.to, { bare: true })}` }), who, el('td', { textContent: l.ready.map(the).join(', ') }));
+  }));
+  $('#names').replaceChildren(...Array.from({ length: plan.most }, (_, i) => el('span', { textContent: `${i + 1}` })));
+
+  const box = $('#boxes');
   const focus = document.activeElement?.dataset?.box;
-  body.replaceChildren(...plan.order.map((id) => {
-    const r = plan.rooms[id];
+  box.replaceChildren(...roomsIn(state.home).map((id) => {
     const n = boxesIn(state, id);
     const b = (d, label) => {
-      const x = el('button', { type: 'button', textContent: d < 0 ? '−' : '+', ariaLabel: `${label} in the ${the(id).toLowerCase()}`, disabled: d < 0 ? n <= 1 : n >= 40, onclick: () => { endFilm(); change({ boxes: { ...state.boxes, [id]: n + d } }); } });
+      const x = el('button', { type: 'button', textContent: d < 0 ? '−' : '+', ariaLabel: `${label} in ${inWords(id)}`, disabled: d < 0 ? n <= 1 : n >= 40, onclick: () => { endFilm(); change({ boxes: { ...state.boxes, [id]: n + d } }); } });
       x.dataset.box = id + d;
       return x;
     };
-    const row = el('tr', {},
-      el('th', { scope: 'row', textContent: the(id) }),
-      el('td', {}, el('span', { className: 'step' }, b(-1, 'One box fewer'), el('output', { textContent: n }), b(1, 'One more box'))),
-      el('td', { textContent: r.stints.length ? clock(r.stints[0].from, { bare: true }) : '' }),
-      el('td', { textContent: r.skipped ? 'Stays packed' : r.end === null ? 'Second day' : clock(r.end, { bare: true }) }));
+    const row = el('div', {}, el('span', { textContent: the(id) }), el('span', { className: 'step' }, b(-1, 'One box fewer'), el('output', { textContent: n }), b(1, 'One more box')));
     row.style.setProperty('--c', COLORS[id]);
     return row;
   }));
-  if (focus) body.querySelector(`[data-box="${focus}"]`)?.focus({ preventScroll: true });
+  if (focus) box.querySelector(`[data-box="${focus}"]`)?.focus({ preventScroll: true });
 }
 
 function renderPlay() {
@@ -394,7 +443,7 @@ function renderTime() {
   const name = pointed ?? (!done && !still ? latest : null);
   if (house && name) {
     const p = house.spot(name);
-    tag.textContent = pointed ? `${the(name)} first?` : ROOMS[name].ready;
+    tag.textContent = pointed ? `${the(name)} first?` : readyWords(day, name);
     tag.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, 0)`;
     tag.style.setProperty('--c', COLORS[name]);
     tag.classList.add('on');
@@ -424,8 +473,6 @@ function tick(now) {
       playing = false;
       atEnd = true;
       renderPlay();
-      if (!$('#say').textContent.trim()) say('', offerCrew(plan));
-      else if (!$('#say button')) { const o = offerCrew(plan); if (o) say($('#say').textContent.trim(), o); }
     }
   }
   shown = still ? time : shown + (time - shown) * (1 - Math.exp(-(playing && hold <= 0 ? 14 : 5) * dt));
@@ -451,13 +498,13 @@ function endFilm() {
   $('#twist').classList.remove('auto');
 }
 function startFilm() {
-  const text = 'Baby naps at two';
+  const text = FIRST;
   const input = $('#twist');
   let i = 0;
   const type = () => {
     input.classList.add('auto');
     input.value = text.slice(0, ++i);
-    film = setTimeout(i < text.length ? type : () => { film = 0; input.classList.remove('auto'); submitTwist(text); }, i < text.length ? 55 : 500);
+    film = setTimeout(i < text.length ? type : () => { film = 0; input.classList.remove('auto'); submit(text); }, i < text.length ? 55 : 500);
   };
   film = setTimeout(type, 1500);
 }
@@ -468,11 +515,11 @@ $('#twist-form').onsubmit = (e) => {
   e.preventDefault();
   const text = $('#twist').value;
   endFilm();
-  submitTwist(text);
+  submit(text);
 };
 $('#twist').onfocus = endFilm;
-$('#twist').oninput = () => { if (!$('#ask').hidden) { closeAsk(); render(); } };
-for (const b of $('#ideas').children) b.onclick = () => { endFilm(); submitTwist(b.textContent); };
+$('#twist').oninput = () => { if (draft) { draft = null; renderAsk(); } };
+for (const b of $('#ideas').children) b.onclick = () => { endFilm(); submit(b.textContent); };
 
 for (const b of document.querySelectorAll('[data-crew]')) b.onclick = () => { endFilm(); change({ crew: Math.min(CREW_LIMITS[1], Math.max(CREW_LIMITS[0], state.crew + +b.dataset.crew)) }); };
 for (const b of document.querySelectorAll('[data-pace]')) b.onclick = () => { endFilm(); change({ pace: Math.min(PACE_LIMITS[1], Math.max(PACE_LIMITS[0], state.pace + 5 * +b.dataset.pace)) }); };
@@ -534,34 +581,47 @@ $('#print').onclick = () => print();
 /* ---------- keeping the plan in the address, so a reload keeps it ---------- */
 
 function save() {
-  const { home, stuff, crew, pace, boxes } = state;
-  const data = { home, stuff, crew, pace, boxes, twists: state.twists };
-  try { history.replaceState(null, '', `#${encodeURIComponent(JSON.stringify(data))}`); } catch { /* fine without it */ }
+  const { home, stuff, crew, pace, boxes, notes } = state;
+  try { history.replaceState(null, '', `#${encodeURIComponent(JSON.stringify({ home, stuff, crew, pace, boxes, notes }))}`); } catch { /* fine without it */ }
 }
+// A link can come from anyone, so only choices are taken from it, each one checked.
+// What a sentence means is always read again here.
 function restore() {
   try {
+    if (location.hash.length < 2 || location.hash.length > 20000) return false;
     const d = JSON.parse(decodeURIComponent(location.hash.slice(1)));
-    if (!HOMES[d.home] || !STUFF[d.stuff]) return false;
+    if (!Object.hasOwn(HOMES, d.home) || !Object.hasOwn(STUFF, d.stuff)) return false;
     const num = (v, [lo, hi], or) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : or);
-    const okRoom = (e) => (e.room === undefined || ROOMS[e.room]) && ['at', 'from', 'to', 'change'].every((k) => e[k] === undefined || Number.isFinite(e[k]));
+    const pairs = (o) => (o && typeof o === 'object' ? Object.entries(o) : []);
+    const notes = (Array.isArray(d.notes) ? d.notes : []).slice(0, MOST_NOTES)
+      .filter((n) => typeof n?.text === 'string')
+      .map((n) => ({ text: clean(n.text), answers: Object.fromEntries(pairs(n.answers).filter(([k, v]) => k.length < 200 && ['string', 'number'].includes(typeof v) && String(v).length < 20).slice(0, 8)) }))
+      .filter((n) => n.text);
     Object.assign(state, {
-      home: d.home, stuff: d.stuff,
-      crew: num(d.crew, CREW_LIMITS, 4), pace: num(d.pace, PACE_LIMITS, GUESSES.minutesPerBox),
-      boxes: Object.fromEntries(Object.entries(d.boxes ?? {}).filter(([k]) => ROOMS[k]).map(([k, v]) => [k, num(v, [1, 40], ROOMS[k].boxes)])),
-      twists: (d.twists ?? []).filter((t) => typeof t.text === 'string' && typeof t.say === 'string' && t.effects.every(okRoom)).slice(0, 12),
+      home: d.home, stuff: d.stuff, notes,
+      crew: num(d.crew, CREW_LIMITS, 4),
+      pace: num(d.pace, PACE_LIMITS, GUESSES.minutesPerBox),
+      boxes: Object.fromEntries(pairs(d.boxes).filter(([k]) => roomsIn(d.home).includes(k)).map(([k, v]) => [k, num(v, [1, 40], ROOMS[k].boxes)])),
     });
     return true;
-  } catch { return false; }
+  } catch (e) {
+    // Only a garbled address may end up here. Anything else is a fault of ours.
+    if (!(e instanceof SyntaxError || e instanceof URIError)) console.error(e);
+    return false;
+  }
 }
+addEventListener('hashchange', () => location.reload());
 
 /* ---------- begin ---------- */
 
-const first = 'Baby naps at two';
-if (still && !opened) state.twists = [{ text: first, ...readTwist(first, state.home) }];
-plan = makePlan({ ...state });
+if (still && !opened) state.notes = [{ text: FIRST, answers: {} }];
+day = think({ ...state });
+day.fix = findFix(day);
+plan = day.plan;
 if (still) time = shown = 13 * 60 + 30; // a finished nursery, a kitchen halfway
 house?.setPlan(plan);
 render();
+if (opened || still) say('');
 renderTime();
 if (!still) {
   playing = true;

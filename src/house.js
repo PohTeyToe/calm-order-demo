@@ -397,31 +397,26 @@ export function createHouse(canvas, { still = false } = {}) {
     while (model.people.length > n) model.group.remove(model.people.pop().mesh);
   }
 
-  // Who is where. People already in the right room stay put.
+  // Organizer 1 in the plan is always the same figure in the house.
   function placePeople() {
     const span = plan.spans.find((s) => time >= s.from && time < s.to);
-    const need = [];
-    if (span) for (const [id, n] of Object.entries(span.people)) for (let i = 0; i < n; i++) need.push({ id, i, n });
-    const free = [...model.people];
-    const give = (spot, person) => {
-      free.splice(free.indexOf(person), 1);
-      person.room = spot?.id ?? null;
-      const r = spot && model.rooms[spot.id];
-      const to = r
-        ? new THREE.Vector3(r.x + (r.w * (spot.i + 1)) / (spot.n + 1), r.y, -0.3)
-        : null;
-      if (to) go(person, to, `${spot.id}${spot.i}/${spot.n}`);
-    };
-    for (const s of [...need]) {
-      const p = free.find((f) => f.room === s.id);
-      if (p) (give(s, p), need.splice(need.indexOf(s), 1));
-    }
-    for (const s of need) if (free.length) give(s, free[0]);
-    [...free].forEach((p, i) => {
-      p.room = null;
-      const right = i % 2;
-      const k = Math.floor(i / 2);
-      go(p, new THREE.Vector3(right ? model.edge + 0.45 + k * 0.4 : -model.edge - 0.35 - k * 0.28, model.top, right ? 0.35 : 0.1 - (k % 2) * 0.6), `out${i}`);
+    const here = plan.crewAt(time);
+    const seen = {};
+    let outside = 0;
+    model.people.forEach((p, i) => {
+      p.gone = i >= here;
+      const id = span?.who[i];
+      p.room = model.rooms[id] ? id : null;
+      if (p.room) {
+        const r = model.rooms[id];
+        const k = (seen[id] = (seen[id] ?? 0) + 1);
+        const n = span.people[id];
+        return go(p, new THREE.Vector3(r.x + (r.w * k) / (n + 1), r.y, -0.3), `${id}${k}/${n}`);
+      }
+      const o = p.gone ? i : outside++;
+      const right = o % 2;
+      const k = Math.floor(o / 2);
+      go(p, new THREE.Vector3(right ? model.edge + 0.45 + k * 0.4 : -model.edge - 0.35 - k * 0.28, model.top, right ? 0.35 : 0.1 - (k % 2) * 0.6), `out${o}`);
     });
   }
   function go(p, to, spot) {
@@ -511,7 +506,7 @@ export function createHouse(canvas, { still = false } = {}) {
       const r = plan.rooms[room.id];
       const done = doneAt(plan, room.id, time);
       const ready = r.end !== null && time >= r.end;
-      const hushed = plan.state.twists.some((t) => t.effects.some((e) => e.kind === 'hush' && e.napping && time >= e.from && time < e.to && floorOf(model.home, e.room) === floorOf(model.home, room.id)));
+      const hushed = plan.effects.some((e) => e.kind === 'hush' && time >= e.from && time < e.to && floorOf(model.home, e.room) === floorOf(model.home, room.id));
       room.alive = chase(room.alive, done, 6);
       room.lit = chase(room.lit, ready ? 1 : 0, 5);
       room.hush = chase(room.hush, hushed ? 1 : 0, 4);
@@ -579,6 +574,9 @@ export function createHouse(canvas, { still = false } = {}) {
 
     model.people.forEach((p, i) => {
       if (!p.to) return;
+      p.size = walk(p.size ?? 1, p.gone ? 0 : 1, 3);
+      p.mesh.visible = p.size > 0;
+      p.mesh.scale.setScalar(Math.max(0.001, p.size));
       p.k = walk(p.k, 1, 1.7);
       const e = smooth(p.k);
       const far = p.from.distanceTo(p.to) > 0.9;
@@ -621,7 +619,7 @@ export function createHouse(canvas, { still = false } = {}) {
       if (newHome || model.counts !== counts) buildBoxes();
       model.counts = counts;
       rankPile();
-      setPeople(plan.state.crew);
+      setPeople(plan.most);
       placePeople();
     },
     setTime(t) {

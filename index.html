@@ -7,6 +7,14 @@
     <meta name="description" content="Plan move-in day in a made-up home, then tell it what makes this client different." />
     <meta name="theme-color" content="#cfeaff" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Which box first?" />
+    <meta property="og:description" content="Move-in day in a made-up home. Type “Baby naps at two” and the house plans itself again." />
+    <meta property="og:image" content="%SITE%preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A cutaway model house with colour-coded box stacks, half of the rooms already set up." />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <main id="play">
@@ -21,6 +29,7 @@
           <input id="twist" type="text" maxlength="140" placeholder="Baby naps at two" enterkeyhint="done" />
           <button type="submit">Replan</button>
         </form>
+        <p id="shared">Use made-up details. A copied link carries them.</p>
         <div id="ask" role="group" aria-live="polite" hidden></div>
         <ul id="notes" aria-label="What this day has to work around"></ul>
         <div id="ideas">
@@ -39,6 +48,7 @@
 
       <section class="day" aria-label="The day">
         <div class="result">
+          <div id="warn" role="alert" hidden></div>
           <p id="finish"></p>
           <p id="say" role="status"></p>
         </div>
@@ -71,7 +81,7 @@
 
       <section id="lanes" aria-label="When each room is ready. Pick a room to do it first."></section>
 
-      <p class="who">Independent sample by Abdallah Safi, not made by Calm Order. The homes are made up.</p>
+      <p class="who">Independent sample by <a href="https://github.com/PohTeyToe">Abdallah Safi</a>, not made by Calm Order. The homes are made up.</p>
     </main>
 
     <section id="sheet" aria-labelledby="sheet-h">
@@ -81,16 +91,27 @@
           <button id="print" type="button">Print it</button>
         </header>
         <p id="sheet-sum"></p>
-        <ul id="sheet-notes"></ul>
+        <div id="sheet-warn" hidden></div>
+        <h3>Say to the client</h3>
+        <p id="sheet-say"></p>
+        <h3>Who’s where</h3>
         <table>
-          <thead><tr><th>Room</th><th>Boxes</th><th>Start</th><th>Ready</th></tr></thead>
+          <thead><tr><th>Time</th><th>Rooms and organizers</th><th>Ready</th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
+        <div id="names" aria-hidden="true"></div>
+        <h3 id="keep">Keep in mind</h3>
+        <ul id="sheet-notes"></ul>
+        <div class="screen">
+          <h3>Boxes in each room</h3>
+          <div id="boxes"></div>
+        </div>
         <p class="rules">
-          Rooms with a promised time go first. A second person in a room helps almost as much as the first, a fourth much less.
-          Lunch is half an hour and the walk-through at the end is 15 minutes. All of these are guesses, not Calm Order’s numbers.
-          Ordinary code reads what you type, not AI, and it stays in this browser.
+          A room moves up only when its promised time would be missed. A second person in a room helps almost as much as the first, a fourth much less.
+          Lunch is half an hour and the walk-through 15 minutes. All of these are guesses, not Calm Order’s numbers.
+          Ordinary code reads what you type, not AI. Nothing is sent anywhere unless you share the link.
         </p>
+        <p class="rules">Independent sample by Abdallah Safi. The home is made up.</p>
       </div>
     </section>
     <script type="module" src="/src/main.js"></script>

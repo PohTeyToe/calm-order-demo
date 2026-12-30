@@ -14,7 +14,9 @@ npm run preview  # look at the built site
 npm test         # the planning rules and the sentence reader
 ```
 
-`dist/` can go on any static host. There is no server, no account and no key.
+`dist/` can go on any static host, in any folder. There is no server, no account and no key.
+
+Link previews need the full address of their picture, so build with it once the address is known: `SITE_URL=https://example.com/demo npm run build`.
 
 ## What you can do
 
@@ -26,17 +28,18 @@ npm test         # the planning rules and the sentence reader
 | Organizers, home, how much stuff, minutes a box | Plans the day again |
 | The sun | Drag it through the day |
 | Round button | Pause, play, play again |
-| Box counts on the clipboard page | Change one room's boxes |
+| The white box above the finish time | Appears when a promise can't be kept, with the smallest change that would keep all of them |
+| The clipboard page | Who's in which room when, lunch, quiet time, the walk-through and one sentence to say to the client. Box counts can be changed there. |
 | Print it | Prints the clipboard page |
 
-The plan is kept in the page address, so a reload or a copied link brings it back. That includes the sentences typed.
+The page address holds the settings, the sentences typed and the answers given, so a reload or a copied link brings them back. **Anyone with a copied link can read those sentences.** The page says so beside the input. Nothing else is taken from a link: what a sentence means is always worked out again.
 
 ## What's real
 
-- The plan. Every bar, time and suggested crew size comes from the rules in `src/plan.js`, worked out again on each change.
-- The picture. It draws one box for every box in the plan, and the flat pile outside is in the order they were opened.
+- The plan. Every bar, time and suggestion comes from the rules in `src/plan.js` and `src/day.js`, worked out again on each change.
+- The picture. It draws one box for every box in the plan, and the flat pile outside is in the order they were opened. Organizer 1 on the clipboard is always the same figure in the house.
 - The sentence reader in `src/twist.js`. It is ordinary code, not AI, and nothing typed is sent anywhere.
-- Colour coding by room, unpacking in order of priority, planning the crew with the client and a walk-through at the end of the day are things Calm Order describes on its public website. So are yellow for the kitchen and blue for the bathroom.
+- What Calm Order says publicly: [unpacking in order of priority](https://calmorder.com/unpacking-service-how-it-works), [boxes colour coded by room and planning the crew with the client](https://calmorder.com/unpack-to-organized), [a walk-through at the end of the day](https://calmorder.com/move-coordination), and [yellow for kitchen, blue for bathroom](https://calmorder.com/search?q=yellow) as an example. Calm Order is in Calgary.
 
 ## What's made up
 
@@ -49,7 +52,9 @@ None of these are Calm Order's numbers. They are at the top of `src/plan.js`.
 
 ## How it plans
 
-1. A room picked as first goes first, then rooms with a promised time, earliest first, then the usual order.
-2. Promised rooms fill up with people. Everyone else spreads out, then helps where there is space.
-3. While someone sleeps, nobody works on that floor. If their room isn't ready yet, it gets finished.
-4. When a promise can't be kept, the page says so and names a crew size that would keep it, if there is one.
+1. The usual order stands. A promised room moves up only if its time would be missed otherwise, and only as far as needed.
+2. Rooms people should stay out of are never entered in that time, whatever else is asked. While someone sleeps, that whole floor stays empty.
+3. A room counts as finished on the next five-minute mark. Times are rounded there and nowhere else.
+4. The finished plan is then checked against every sentence. Whatever isn't kept is shown above the finish time and on the clipboard. The page first tries a bigger crew, then another lunch time, then both, and only offers what keeps every promise.
+
+`npm test` plans more than 5,000 days with mixed homes, crews and sentences, and fails if one promise is broken without a warning. Its checker is written separately from the page's own.
